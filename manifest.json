@@ -1,0 +1,9 @@
+{
+  "name": "棚卸確認",
+  "short_name": "棚卸確認",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f4f7f5",
+  "theme_color": "#245b45",
+  "lang": "ja"
+}
