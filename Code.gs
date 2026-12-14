@@ -18,24 +18,37 @@ const CANCEL_SHEET_NAME = '取消ログ';
 const EXCLUDE_CANCELLED = true;
 
 function doGet(e) {
+  const callback = e && e.parameter ? e.parameter.callback : '';
+
   try {
     const action = (e && e.parameter && e.parameter.action) || 'ping';
+
     if (action === 'ping') {
-      return output_({ ok: true, message: '棚卸確認API稼働中' });
+      return output_({ ok: true, message: '棚卸確認API稼働中' }, callback);
     }
+
     if (action === 'dates') {
-      return output_({ ok: true, dates: getDates_() });
+      return output_({ ok: true, dates: getDates_() }, callback);
     }
+
     if (action === 'report') {
       const date = String(e.parameter.date || '').trim();
       const mode = String(e.parameter.mode || '').trim();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('日付の指定が正しくありません。');
-      if (!['producer', 'warehouse'].includes(mode)) throw new Error('集計方法が正しくありません。');
-      return output_({ ok: true, report: makeReport_(date, mode) });
+
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        throw new Error('日付の指定が正しくありません。');
+      }
+      if (!['producer', 'warehouse'].includes(mode)) {
+        throw new Error('集計方法が正しくありません。');
+      }
+
+      return output_({ ok: true, report: makeReport_(date, mode) }, callback);
     }
+
     throw new Error('不明な操作です。');
+
   } catch (err) {
-    return output_({ ok: false, message: String(err.message || err) });
+    return output_({ ok: false, message: String(err.message || err) }, callback);
   }
 }
 
@@ -50,7 +63,19 @@ function setup() {
       throw new Error('列見出しを確認してください。' + (i + 1) + '列目は「' + v + '」を想定しています。');
     }
   });
-  return '設定確認完了。データシートを読み取れます。';
+  return '設定確認完了。データシートを読み取れます。'function output_(obj, callback) {
+  const json = JSON.stringify(obj);
+
+  if (callback && /^[a-zA-Z_$][0-9a-zA-Z_$]*$/.test(callback)) {
+    return ContentService
+      .createTextOutput(callback + '(' + json + ');')
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  }
+
+  return ContentService
+    .createTextOutput(json)
+    .setMimeType(ContentService.MimeType.JSON);
+};
 }
 
 function getSpreadsheet_() {
@@ -60,8 +85,17 @@ function getSpreadsheet_() {
   return SpreadsheetApp.openById(SPREADSHEET_ID);
 }
 
-function output_(obj) {
-  return ContentService.createTextOutput(JSON.stringify(obj))
+function output_(obj, callback) {
+  const json = JSON.stringify(obj);
+
+  if (callback && /^[a-zA-Z_$][0-9a-zA-Z_$]*$/.test(callback)) {
+    return ContentService
+      .createTextOutput(callback + '(' + json + ');')
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  }
+
+  return ContentService
+    .createTextOutput(json)
     .setMimeType(ContentService.MimeType.JSON);
 }
 
