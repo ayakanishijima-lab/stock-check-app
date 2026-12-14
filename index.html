@@ -1,1 +1,174 @@
-<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#245b45"><link rel="manifest" href="manifest.json"><title>棚卸確認</title><style>:root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#18231e;background:#f4f7f5}*{box-sizing:border-box}body{margin:0}header{background:#245b45;color:white;padding:20px 16px;font-size:23px;font-weight:800}main{max-width:1100px;margin:auto;padding:16px}.panel{background:white;border-radius:16px;padding:16px;margin:0 0 14px;box-shadow:0 2px 10px #16332212}label{display:block;font-weight:700;margin-bottom:8px}select,button{width:100%;font:inherit;font-size:18px;padding:14px;border-radius:11px;border:1px solid #cbd7cf;background:white}button{background:#245b45;color:white;border:0;font-weight:800;margin-top:10px}button:disabled{opacity:.5}.modes{display:grid;grid-template-columns:1fr 1fr;gap:10px}.modes button{margin:0;background:#e8efea;color:#245b45}.modes button.active{background:#245b45;color:white}.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stat{background:#edf4ef;padding:13px;border-radius:12px}.stat small{display:block;color:#607066}.stat strong{font-size:25px}.note{color:#66736b;font-size:13px}.tablewrap{overflow:auto;border:1px solid #dce5df;border-radius:10px}table{border-collapse:collapse;width:100%;min-width:720px;font-size:14px}th,td{padding:10px 9px;border-bottom:1px solid #e4ebe6;text-align:left;white-space:nowrap}th{background:#edf3ef;position:sticky;top:0}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}.group-title{font-size:18px;font-weight:800;margin:18px 0 8px}#status{padding:10px;color:#52645a;font-size:14px}.hidden{display:none}@media(min-width:700px){main{padding:24px}.panel{padding:20px}}</style></head><body><header>棚卸確認</header><main>  <section class="panel">    <label for="date">棚卸日を選択</label>    <select id="date"><option value="">日付を読み込み中...</option></select>    <div class="modes" style="margin-top:12px">      <button id="producerBtn" class="active" type="button">生産者別</button>      <button id="warehouseBtn" type="button">倉庫別</button>    </div>    <button id="showBtn" type="button">集計結果を見る</button>    <button id="refreshBtn" type="button" style="background:#e8efea;color:#245b45">最新データに更新</button>    <div id="status" role="status">接続先を設定してください。</div>  </section>  <section id="result" class="hidden">    <div class="panel">      <div class="stats">        <div class="stat"><small>登録件数</small><strong id="count">0</strong></div>        <div class="stat"><small>数量合計</small><strong id="total">0</strong></div>      </div>      <p class="note" id="summaryDate"></p>    </div>    <div id="tables"></div>  </section></main><script>/* Code.gsをウェブアプリとしてデプロイしたURLを貼り付け */const API_URL = 'https://script.google.com/macros/s/AKfycbypNRXEmNec3hU4Of_5kw_1RRNiPrwAsXF0eftFz3BOoMODM21xjEthrop4y2Nwhz-w/exec';let mode = 'producer';let cachedDates = [];const $ = id => document.getElementById(id);function setStatus(s){$('status').textContent=s}function fmt(n){return Number(n||0).toLocaleString('ja-JP',{maximumFractionDigits:4})}function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}function dateLabel(s){const [y,m,d]=s.split('-');return `${y}/${m}/${d}`}async function api(params){  if(API_URL.includes('ここに')) throw new Error('Index.html の API_URL を設定してください。');  const u=new URL(API_URL); Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,v));  const res=await fetch(u.toString(),{cache:'no-store'});  const data=await res.json(); if(!data.ok) throw new Error(data.message||'取得に失敗しました。');  return data;}async function loadDates(){  setStatus('棚卸日を読み込んでいます...');  const data=await api({action:'dates'}); cachedDates=data.dates||[];  $('date').innerHTML=cachedDates.length?cachedDates.map(d=>`<option value="${d}">${dateLabel(d)}</option>`).join(''):'<option value="">データがありません</option>';  setStatus(cachedDates.length?`${cachedDates.length}日分のデータがあります。`:'棚卸データがありません。');}function setMode(m){  mode=m;$('producerBtn').classList.toggle('active',m==='producer');$('warehouseBtn').classList.toggle('active',m==='warehouse');}function makeTable(title, headers, rows, totalRow){  let html=`<section class="panel"><div class="group-title">${esc(title)}</div><div class="tablewrap"><table><thead><tr>${headers.map(h=>`<th class="${h.num?'num':''}">${esc(h.label)}</th>`).join('')}</tr></thead><tbody>`;  rows.forEach(r=>{html+='<tr>'+headers.map(h=>`<td class="${h.num?'num':''}">${h.key==='quantity'?fmt(r[h.key]):esc(r[h.key]||'')}</td>`).join('')+'</tr>'});  if(totalRow) html+='<tr>'+headers.map(h=>`<th class="${h.num?'num':''}">${h.key==='quantity'?fmt(totalRow[h.key]):h.key==='label'?'合計':''}</th>`).join('')+'</tr>';  return html+'</tbody></table></div></section>';}function render(report){  $('result').classList.remove('hidden');$('count').textContent=fmt(report.count);$('total').textContent=fmt(report.total);  $('summaryDate').textContent=`対象日：${dateLabel(report.date)} ／ 集計：${mode==='producer'?'生産者別':'倉庫別'}`;  const host=$('tables');host.innerHTML='';  if(!report.groups.length){host.innerHTML='<section class="panel">該当するデータがありません。</section>';return}  if(mode==='producer'){    const byProducer=new Map();    report.groups.forEach(g=>{const p=g.producer||'（未設定）';if(!byProducer.has(p))byProducer.set(p,[]);byProducer.get(p).push(g)});    for(const [producer,items] of byProducer){      const isTKF=producer.replace(/\s/g,'').toUpperCase()==='TKF';      const headers=isTKF        ? [{key:'field',label:'圃場'},{key:'cultivation',label:'栽培方法'},{key:'variety',label:'品種'},{key:'size',label:'サイズ'},{key:'unit',label:'単位'}]        : [{key:'variety',label:'品種'},{key:'size',label:'サイズ'},{key:'unit',label:'単位'}];      report.warehouses.forEach(w=>headers.push({key:'wh_'+w,label:w,num:true}));      headers.push({key:'quantity',label:'合計',num:true},{key:'note',label:'備考'});      const rows=items.map(g=>{const o={...g};report.warehouses.forEach(w=>o['wh_'+w]=g.byWarehouse[w]||0);return o});      const sums={};report.warehouses.forEach(w=>sums['wh_'+w]=items.reduce((s,g)=>s+Number(g.byWarehouse[w]||0),0));      sums.quantity=items.reduce((s,g)=>s+g.quantity,0);      host.insertAdjacentHTML('beforeend',makeTable('生産者：'+producer,headers,rows,sums));    }  }else{    const byWarehouse=new Map();    report.groups.forEach(g=>{const w=g.warehouse||'（未設定）';if(!byWarehouse.has(w))byWarehouse.set(w,[]);byWarehouse.get(w).push(g)});    for(const [warehouse,items] of byWarehouse){      const tkfItems=items.filter(g=>g.field!==undefined);      const otherItems=items.filter(g=>g.field===undefined);      if(tkfItems.length){        const headers=[{key:'producer',label:'生産者'},{key:'field',label:'圃場'},{key:'cultivation',label:'栽培方法'},{key:'variety',label:'品種'},{key:'size',label:'サイズ'},{key:'unit',label:'単位'},{key:'quantity',label:'数量',num:true},{key:'note',label:'備考'}];        const sum={quantity:tkfItems.reduce((s,g)=>s+g.quantity,0)};        host.insertAdjacentHTML('beforeend',makeTable('倉庫：'+warehouse+' ／ TKF',headers,tkfItems,sum));      }      if(otherItems.length){        const headers=[{key:'producer',label:'生産者'},{key:'variety',label:'品種'},{key:'size',label:'サイズ'},{key:'unit',label:'単位'},{key:'quantity',label:'数量',num:true},{key:'note',label:'備考'}];        const sum={quantity:otherItems.reduce((s,g)=>s+g.quantity,0)};        host.insertAdjacentHTML('beforeend',makeTable('倉庫：'+warehouse+' ／ TKF以外',headers,otherItems,sum));      }    }  }}async function showReport(){  const date=$('date').value;if(!date){setStatus('棚卸日を選択してください。');return}  $('showBtn').disabled=true;setStatus('集計しています...');  try{const data=await api({action:'report',date,mode});render(data.report);setStatus('集計が完了しました。')}  catch(e){setStatus(e.message)}  finally{$('showBtn').disabled=false}}$('producerBtn').addEventListener('click',()=>setMode('producer'));$('warehouseBtn').addEventListener('click',()=>setMode('warehouse'));$('showBtn').addEventListener('click',showReport);$('refreshBtn').addEventListener('click',async()=>{try{await loadDates();$('result').classList.add('hidden')}catch(e){setStatus(e.message)}});(async()=>{try{await loadDates()}catch(e){setStatus(e.message)}})();if('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));</script></body></html>
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#245b45">
+<link rel="manifest" href="manifest.json">
+<title>棚卸確認</title>
+<style>
+:root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#18231e;background:#f4f7f5}
+*{box-sizing:border-box}body{margin:0}header{background:#245b45;color:white;padding:20px 16px;font-size:23px;font-weight:800}
+main{max-width:1100px;margin:auto;padding:16px}.panel{background:white;border-radius:16px;padding:16px;margin:0 0 14px;box-shadow:0 2px 10px #16332212}
+label{display:block;font-weight:700;margin-bottom:8px}select,button{width:100%;font:inherit;font-size:18px;padding:14px;border-radius:11px;border:1px solid #cbd7cf;background:white}
+button{background:#245b45;color:white;border:0;font-weight:800;margin-top:10px}button:disabled{opacity:.5}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:10px}.modes button{margin:0;background:#e8efea;color:#245b45}.modes button.active{background:#245b45;color:white}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stat{background:#edf4ef;padding:13px;border-radius:12px}.stat small{display:block;color:#607066}.stat strong{font-size:25px}
+.note{color:#66736b;font-size:13px}.tablewrap{overflow:auto;border:1px solid #dce5df;border-radius:10px}
+table{border-collapse:collapse;width:100%;min-width:720px;font-size:14px}th,td{padding:10px 9px;border-bottom:1px solid #e4ebe6;text-align:left;white-space:nowrap}
+th{background:#edf3ef;position:sticky;top:0}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.group-title{font-size:18px;font-weight:800;margin:18px 0 8px}
+#status{padding:10px;color:#52645a;font-size:14px}.hidden{display:none}
+@media(min-width:700px){main{padding:24px}.panel{padding:20px}}
+</style>
+</head>
+<body>
+<header>棚卸確認</header>
+<main>
+  <section class="panel">
+    <label for="date">棚卸日を選択</label>
+    <select id="date"><option value="">日付を読み込み中...</option></select>
+    <div class="modes" style="margin-top:12px">
+      <button id="producerBtn" class="active" type="button">生産者別</button>
+      <button id="warehouseBtn" type="button">倉庫別</button>
+    </div>
+    <button id="showBtn" type="button">集計結果を見る</button>
+    <button id="refreshBtn" type="button" style="background:#e8efea;color:#245b45">最新データに更新</button>
+    <div id="status" role="status">接続先を設定してください。</div>
+  </section>
+  <section id="result" class="hidden">
+    <div class="panel">
+      <div class="stats">
+        <div class="stat"><small>登録件数</small><strong id="count">0</strong></div>
+        <div class="stat"><small>数量合計</small><strong id="total">0</strong></div>
+      </div>
+      <p class="note" id="summaryDate"></p>
+    </div>
+    <div id="tables"></div>
+  </section>
+</main>
+<script>
+/* Code.gsをウェブアプリとしてデプロイしたURLを貼り付け */
+const API_URL = 'https://script.google.com/macros/s/AKfycbypNRXEmNec3hU4Of_5kw_1RRNiPrwAsXF0eftFz3BOoMODM21xjEthrop4y2Nwhz-w/exec';
+let mode = 'producer';
+let cachedDates = [];
+
+const $ = id => document.getElementById(id);
+function setStatus(s){$('status').textContent=s}
+function fmt(n){return Number(n||0).toLocaleString('ja-JP',{maximumFractionDigits:4})}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function dateLabel(s){const [y,m,d]=s.split('-');return `${y}/${m}/${d}`}
+function api(params) {
+  return new Promise((resolve, reject) => {
+    const callbackName = 'stockCallback_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
+
+    const script = document.createElement('script');
+    const url = new URL(API_URL);
+
+    Object.entries(params).forEach(([k, v]) => {
+      url.searchParams.set(k, v);
+    });
+
+    url.searchParams.set('callback', callbackName);
+
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error('接続がタイムアウトしました。'));
+    }, 20000);
+
+    function cleanup() {
+      clearTimeout(timer);
+      delete window[callbackName];
+      script.remove();
+    }
+
+    window[callbackName] = data => {
+      cleanup();
+
+      if (!data.ok) {
+        reject(new Error(data.message || '取得に失敗しました。'));
+        return;
+      }
+
+      resolve(data);
+    };
+
+    script.onerror = () => {
+      cleanup();
+      reject(new Error('Google Apps Scriptに接続できません。'));
+    };
+
+    script.src = url.toString();
+    document.body.appendChild(script);
+  });
+}
+async function loadDates(){
+  setStatus('棚卸日を読み込んでいます...');
+  const data=await api({action:'dates'}); cachedDates=data.dates||[];
+  $('date').innerHTML=cachedDates.length?cachedDates.map(d=>`<option value="${d}">${dateLabel(d)}</option>`).join(''):'<option value="">データがありません</option>';
+  setStatus(cachedDates.length?`${cachedDates.length}日分のデータがあります。`:'棚卸データがありません。');
+}
+function setMode(m){
+  mode=m;$('producerBtn').classList.toggle('active',m==='producer');$('warehouseBtn').classList.toggle('active',m==='warehouse');
+}
+function makeTable(title, headers, rows, totalRow){
+  let html=`<section class="panel"><div class="group-title">${esc(title)}</div><div class="tablewrap"><table><thead><tr>${headers.map(h=>`<th class="${h.num?'num':''}">${esc(h.label)}</th>`).join('')}</tr></thead><tbody>`;
+  rows.forEach(r=>{html+='<tr>'+headers.map(h=>`<td class="${h.num?'num':''}">${h.key==='quantity'?fmt(r[h.key]):esc(r[h.key]||'')}</td>`).join('')+'</tr>'});
+  if(totalRow) html+='<tr>'+headers.map(h=>`<th class="${h.num?'num':''}">${h.key==='quantity'?fmt(totalRow[h.key]):h.key==='label'?'合計':''}</th>`).join('')+'</tr>';
+  return html+'</tbody></table></div></section>';
+}
+function render(report){
+  $('result').classList.remove('hidden');$('count').textContent=fmt(report.count);$('total').textContent=fmt(report.total);
+  $('summaryDate').textContent=`対象日：${dateLabel(report.date)} ／ 集計：${mode==='producer'?'生産者別':'倉庫別'}`;
+  const host=$('tables');host.innerHTML='';
+  if(!report.groups.length){host.innerHTML='<section class="panel">該当するデータがありません。</section>';return}
+  if(mode==='producer'){
+    const byProducer=new Map();
+    report.groups.forEach(g=>{const p=g.producer||'（未設定）';if(!byProducer.has(p))byProducer.set(p,[]);byProducer.get(p).push(g)});
+    for(const [producer,items] of byProducer){
+      const isTKF=producer.replace(/\s/g,'').toUpperCase()==='TKF';
+      const headers=isTKF
+        ? [{key:'field',label:'圃場'},{key:'cultivation',label:'栽培方法'},{key:'variety',label:'品種'},{key:'size',label:'サイズ'},{key:'unit',label:'単位'}]
+        : [{key:'variety',label:'品種'},{key:'size',label:'サイズ'},{key:'unit',label:'単位'}];
+      report.warehouses.forEach(w=>headers.push({key:'wh_'+w,label:w,num:true}));
+      headers.push({key:'quantity',label:'合計',num:true},{key:'note',label:'備考'});
+      const rows=items.map(g=>{const o={...g};report.warehouses.forEach(w=>o['wh_'+w]=g.byWarehouse[w]||0);return o});
+      const sums={};report.warehouses.forEach(w=>sums['wh_'+w]=items.reduce((s,g)=>s+Number(g.byWarehouse[w]||0),0));
+      sums.quantity=items.reduce((s,g)=>s+g.quantity,0);
+      host.insertAdjacentHTML('beforeend',makeTable('生産者：'+producer,headers,rows,sums));
+    }
+  }else{
+    const byWarehouse=new Map();
+    report.groups.forEach(g=>{const w=g.warehouse||'（未設定）';if(!byWarehouse.has(w))byWarehouse.set(w,[]);byWarehouse.get(w).push(g)});
+    for(const [warehouse,items] of byWarehouse){
+      const tkfItems=items.filter(g=>g.field!==undefined);
+      const otherItems=items.filter(g=>g.field===undefined);
+      if(tkfItems.length){
+        const headers=[{key:'producer',label:'生産者'},{key:'field',label:'圃場'},{key:'cultivation',label:'栽培方法'},{key:'variety',label:'品種'},{key:'size',label:'サイズ'},{key:'unit',label:'単位'},{key:'quantity',label:'数量',num:true},{key:'note',label:'備考'}];
+        const sum={quantity:tkfItems.reduce((s,g)=>s+g.quantity,0)};
+        host.insertAdjacentHTML('beforeend',makeTable('倉庫：'+warehouse+' ／ TKF',headers,tkfItems,sum));
+      }
+      if(otherItems.length){
+        const headers=[{key:'producer',label:'生産者'},{key:'variety',label:'品種'},{key:'size',label:'サイズ'},{key:'unit',label:'単位'},{key:'quantity',label:'数量',num:true},{key:'note',label:'備考'}];
+        const sum={quantity:otherItems.reduce((s,g)=>s+g.quantity,0)};
+        host.insertAdjacentHTML('beforeend',makeTable('倉庫：'+warehouse+' ／ TKF以外',headers,otherItems,sum));
+      }
+    }
+  }
+}
+async function showReport(){
+  const date=$('date').value;if(!date){setStatus('棚卸日を選択してください。');return}
+  $('showBtn').disabled=true;setStatus('集計しています...');
+  try{const data=await api({action:'report',date,mode});render(data.report);setStatus('集計が完了しました。')}
+  catch(e){setStatus(e.message)}
+  finally{$('showBtn').disabled=false}
+}
+$('producerBtn').addEventListener('click',()=>setMode('producer'));
+$('warehouseBtn').addEventListener('click',()=>setMode('warehouse'));
+$('showBtn').addEventListener('click',showReport);
+$('refreshBtn').addEventListener('click',async()=>{try{await loadDates();$('result').classList.add('hidden')}catch(e){setStatus(e.message)}});
+(async()=>{try{await loadDates()}catch(e){setStatus(e.message)}})();
+if('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+</script>
+</body>
+</html>
